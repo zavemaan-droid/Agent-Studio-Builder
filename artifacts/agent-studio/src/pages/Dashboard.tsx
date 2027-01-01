@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { UpgradeProposal } from "@/lib/types";
+import { canSelfUpdate } from "@/lib/buildFlavor";
+import { jarvisSpoken, resolveJarvisAddress } from "@/lib/jarvisPersona";
 
 const AGENT_PIPELINE = [
   { role: "architect", name: "Architect",  color: "#f59e0b", desc: "Plans the entire app structure" },
@@ -463,10 +465,11 @@ Favor changes that reduce bugs, prevent unsafe output, improve reliability. Make
 
     try {
       const { jarvisSpeak } = await import("@/lib/jarvisVoice");
+      const address = resolveJarvisAddress(settings.jarvisAddress, settings.userName);
       void jarvisSpeak(
         success
-          ? `${proposal.agentRole ?? "Agent"} prompt upgraded, sir. The improvement will take effect on the next build.`
-          : `Installation failed for ${proposal.title}. Check the installer log, sir.`
+          ? jarvisSpoken(`${proposal.agentRole ?? "Agent"} prompt upgraded, {address}. The improvement will take effect on the next build.`, address)
+          : jarvisSpoken(`Installation failed for ${proposal.title}. Check the installer log, {address}.`, address)
       );
     } catch { /* voice optional */ }
   };
@@ -512,7 +515,8 @@ Favor changes that reduce bugs, prevent unsafe output, improve reliability. Make
           <StatCard value={readyProjects}           label="Apps Built" color="#f59e0b" icon={Box} />
         </div>
 
-        {/* ── Self Upgrade ── */}
+        {/* ── Self Upgrade (master build only) ── */}
+        {canSelfUpdate() ? (
         <div className="rounded-xl border border-border bg-card overflow-hidden">
           <div className="p-4 space-y-3">
             <div className="flex items-center justify-between">
@@ -595,9 +599,17 @@ Favor changes that reduce bugs, prevent unsafe output, improve reliability. Make
             </div>
           )}
         </div>
+        ) : (
+        <div className="rounded-xl border border-border bg-card p-4 space-y-2">
+          <h2 className="text-sm font-semibold">Updates</h2>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            This copy does not self-update. Studio improvements arrive from the master build.
+          </p>
+        </div>
+        )}
 
         {/* Upgrade History */}
-        {upgradeHistory.length > 0 && (
+        {canSelfUpdate() && upgradeHistory.length > 0 && (
           <div className="rounded-xl border border-border bg-card overflow-hidden">
             <button
               className="w-full flex items-center justify-between px-4 py-3 hover:bg-muted/20 transition-colors"
@@ -655,7 +667,7 @@ Favor changes that reduce bugs, prevent unsafe output, improve reliability. Make
                         background: `${agent.color}30`,
                         border: `1px solid ${agent.color}50`,
                         color: agent.color,
-                        ringColor: isCustomized ? agent.color : undefined,
+                        ...(isCustomized ? { boxShadow: `0 0 0 2px ${agent.color}` } : {}),
                       }}
                     >
                       {agent.name.slice(0, 2).toUpperCase()}

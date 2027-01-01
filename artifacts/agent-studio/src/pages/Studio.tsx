@@ -342,9 +342,7 @@ export default function StudioPage() {
                 const content = activeProject.files.map(f =>
                   `/* ======= ${f.path} ======= */
 ${f.content}`
-                ).join("
-
-");
+                ).join("\n\n");
                 const blob = new Blob([content], { type: "text/plain" });
                 const a = document.createElement("a");
                 a.href = URL.createObjectURL(blob);

@@ -72,10 +72,12 @@ export interface AppSettings {
   voiceRate: number;
   voicePitch: number;
   wakeWordEnabled: boolean;
+  /** How Jarvis addresses the user. Default: John. */
+  jarvisAddress: string;
 }
 
 export interface AssistantAction {
-  type: "addMemory" | "upgradeAgent" | "updateSetting" | "featureRequest" | "addTemplate" | "startBuild" | "scanCode";
+  type: "addMemory" | "upgradeAgent" | "updateSetting" | "featureRequest" | "addTemplate" | "startBuild" | "scanCode" | "navigate" | "messageAgent";
   label: string;
   data: Record<string, unknown>;
   appliedAt: number;

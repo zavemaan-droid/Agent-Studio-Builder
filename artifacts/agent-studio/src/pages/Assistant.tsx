@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import {
   Send, Trash2, Copy, Check, MemoryStick, Cpu, Settings2, Star,
   PlusSquare, CircleCheck, HammerIcon, Mic, MicOff, Radio, Square,
-  Paperclip
+  Paperclip, MapPin, Bot
 } from "lucide-react";
 import { useLocation } from "wouter";
 import type { AssistantAction } from "@/lib/types";
@@ -28,6 +28,8 @@ const ACTION_ICONS: Record<AssistantAction["type"], React.ReactNode> = {
   addTemplate: <PlusSquare className="w-3.5 h-3.5" />,
   startBuild: <HammerIcon className="w-3.5 h-3.5" />,
   scanCode: <Cpu className="w-3.5 h-3.5" />,
+  navigate: <MapPin className="w-3.5 h-3.5" />,
+  messageAgent: <Bot className="w-3.5 h-3.5" />,
 };
 
 const ACTION_COLORS: Record<AssistantAction["type"], string> = {
@@ -38,6 +40,8 @@ const ACTION_COLORS: Record<AssistantAction["type"], string> = {
   addTemplate: "bg-emerald-500/10 border-emerald-500/30 text-emerald-400",
   startBuild: "bg-primary/10 border-primary/30 text-primary",
   scanCode: "bg-emerald-500/10 border-emerald-500/30 text-emerald-400",
+  navigate: "bg-cyan-500/10 border-cyan-500/30 text-cyan-400",
+  messageAgent: "bg-indigo-500/10 border-indigo-500/30 text-indigo-400",
 };
 
 const ACTION_DEST: Record<AssistantAction["type"], { label: string; path: string }> = {
@@ -48,6 +52,8 @@ const ACTION_DEST: Record<AssistantAction["type"], { label: string; path: string
   addTemplate: { label: "View Library", path: "/library" },
   startBuild: { label: "Watch build →", path: "/studio" },
   scanCode: { label: "Open Dashboard", path: "/dashboard" },
+  navigate: { label: "Open page", path: "/dashboard" },
+  messageAgent: { label: "View Agents", path: "/agents" },
 };
 
 function ActionCard({ action }: { action: AssistantAction }) {
@@ -55,6 +61,7 @@ function ActionCard({ action }: { action: AssistantAction }) {
   const color = ACTION_COLORS[action.type];
   const icon = ACTION_ICONS[action.type];
   const dest = ACTION_DEST[action.type];
+  const path = action.type === "navigate" && typeof action.data.path === "string" ? action.data.path : dest.path;
   return (
     <div className={cn("flex items-center justify-between gap-3 px-3 py-2 rounded-lg border text-xs", color)}>
       <div className="flex items-center gap-2 min-w-0">
@@ -62,7 +69,7 @@ function ActionCard({ action }: { action: AssistantAction }) {
         {icon}
         <span className="truncate font-medium">{action.label}</span>
       </div>
-      <button onClick={() => setLocation(dest.path)} className="shrink-0 underline underline-offset-2 opacity-70 hover:opacity-100 whitespace-nowrap">
+      <button onClick={() => setLocation(path)} className="shrink-0 underline underline-offset-2 opacity-70 hover:opacity-100 whitespace-nowrap">
         {dest.label}
       </button>
     </div>

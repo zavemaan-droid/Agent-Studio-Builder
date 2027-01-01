@@ -6,9 +6,18 @@ import { loadData, saveData } from "@/lib/storage";
 import {
   registerJarvisSpeak, registerJarvisToggle,
   registerJarvisListen, registerJarvisStopAll,
-  registerJarvisBuildVoice, dispatchJarvisState,
+  registerJarvisBuildVoice, registerJarvisNavigate, dispatchJarvisState,
   jarvisBuildVoice,
 } from "@/lib/jarvisVoice";
+import {
+  detectNavTargets, parseNavigateIntent, wantsNavigation,
+} from "@/lib/jarvisIntents";
+import {
+  buildJarvisVoiceSystemPrompt,
+  jarvisCannedReply,
+  jarvisSpoken,
+  resolveJarvisAddress,
+} from "@/lib/jarvisPersona";
 
 type VoiceMode = "idle" | "listening" | "thinking" | "speaking";
 
@@ -22,46 +31,6 @@ interface QueueItem  { id: string; text: string; queuedAt: number; }
 interface CacheEntry { response: string; cachedAt: number; }
 interface NavLink    { label: string; path: string; }
 
-const SEED_CACHE: Record<string, string> = {
-  "what can you do":     "I can architect and deploy complete web and Android applications from plain English, manage your project portfolio, continuously upgrade the build pipeline, run real-time code intelligence, and orchestrate the full development process — all without a single line of manual code from you, sir.",
-  "who are you":         "I am J.A.R.V.I.S. — Just A Rather Very Intelligent System. Your personal AI architect, embedded within Agent Studio and entirely at your service.",
-  "what are you":        "J.A.R.V.I.S. — Just A Rather Very Intelligent System. Think of me as the intelligence behind Agent Studio — and, if I may say so, a considerable upgrade from a simple assistant.",
-  "your name":           "J.A.R.V.I.S. — Just A Rather Very Intelligent System. Though most simply call me Jarvis.",
-  "what is your name":   "J.A.R.V.I.S. — Just A Rather Very Intelligent System. At your service.",
-  "how do i build":      "Navigate to Studio, describe your application in plain English, select Web or Android, and engage the build sequence. Five specialised agents handle architecture, code, design, quality assurance, and packaging — entirely autonomously.",
-  "build an app":        "Routing you to Studio now, sir. Describe what you need and I will deploy the full five-agent pipeline immediately.",
-  "where are my projects": "All completed builds reside in the Projects section. Each includes a live preview, a download option, and a GitHub push — should you have that configured.",
-  "how do i make you smarter": "Add entries to Memory Bank with auto-include enabled — those inject into every future build. Or run Self Upgrade on the Dashboard; I will analyse my own agent prompts and propose targeted improvements for your approval.",
-  "self upgrade":        "Self Upgrade analyses my current agent prompts, identifies inefficiencies, and generates precise before-and-after improvement proposals. You review and approve each one — approved changes are written permanently into how I operate, sir.",
-  "what agents":         "Five agents operate in sequence: Architect plans the structure, Builder writes the code, UI Designer refines the interface, QA locates and eliminates every bug, and Packager delivers the final product.",
-  "training":            "Training modules contain structured lessons. Each completed lesson is committed to Memory Bank and sharpens all future builds. Seventy-four lessons across nineteen modules are currently available.",
-  "memory bank":         "Memory Bank is persistent knowledge storage. Entries marked auto-include are injected into every build prompt — the more precise the entries, the sharper the output.",
-  "api key":             "Navigate to Settings and enter your Groq API key for considerably faster responses. It is free at console.groq.com.",
-  "offline":             "I am currently operating offline, sir, but my cached knowledge base remains fully active. Complex requests will queue and execute the moment connectivity is restored.",
-  "can you hear me":     "Loud and clear. In open mic mode I maintain continuous active listening — speak naturally at any time.",
-  "hands free":          "Open mic mode enables continuous listening. After each response I automatically re-engage so you may speak from across the room, sir.",
-  "stop listening":      "Disabling open mic now. Tap the microphone when you need me.",
-  "hello":               "Good day. What shall we build?",
-  "hey":                 "At your service. What do you need?",
-  "hi":                  "Ready and listening. What can I do for you?",
-  "good morning":        "Good morning, sir. All systems are fully operational. What shall we work on today?",
-  "good afternoon":      "Good afternoon. All systems nominal. What do you need?",
-  "good evening":        "Good evening, sir. Ready when you are.",
-  "hey jarvis":          "Right here, sir. What do you need?",
-  "jarvis":              "I'm listening.",
-  "where is the dashboard": "The Dashboard is the home screen — build statistics, Self Upgrade controls, the agent pipeline diagram, and quick-start options are all there.",
-  "where is studio":     "Studio is accessible from the sidebar or bottom navigation — that is where you describe your application and engage the build pipeline.",
-  "where is settings":   "Settings is in the navigation. That is where you configure your Groq API key, GitHub credentials, and all system toggles.",
-  "take me to":          "Navigating now, sir.",
-  "go to":               "Right away.",
-  "show me":             "On my way.",
-  "thank you":           "Of course, sir. Is there anything else you need?",
-  "thanks":              "Certainly. Anything else?",
-  "status":              "All systems fully operational, sir. Five agents are standing by.",
-  "what can you build":  "Web apps, Android PWAs, AI companion applications, security research tools, productivity dashboards, chat interfaces — if you can describe it, I can build it.",
-  "build me":            "Routing to Studio now. Describe your application and I will engage the build pipeline immediately.",
-  "can you write code":  "Absolutely. The Builder agent writes complete, production-ready source code. Describe what you need and it begins immediately.",
-};
 
 const SLEEP_PATTERNS = [
   "go to sleep jarvis", "go to sleep, jarvis", "sleep jarvis",
@@ -87,11 +56,10 @@ function writeCache(cache: Record<string, CacheEntry>): void {
   saveData(CACHE_KEY, Object.fromEntries(entries.slice(0, CACHE_MAX)));
 }
 
-function getCached(text: string): string | null {
+function getCached(text: string, address?: string, userName?: string): string | null {
+  const canned = jarvisCannedReply(text, address, userName);
+  if (canned) return canned;
   const key = cacheKey(text);
-  for (const [seed, answer] of Object.entries(SEED_CACHE)) {
-    if (key.includes(seed) || seed.includes(key)) return answer;
-  }
   const cache = readCache();
   const entry = cache[key];
   if (!entry) return null;
@@ -124,33 +92,8 @@ function stripForSpeech(text: string): string {
     .trim();
 }
 
-const PAGE_PATTERNS: { keywords: string[]; path: string; label: string }[] = [
-  { keywords: ["dashboard", "home screen", "overview"],                           path: "/dashboard",  label: "Dashboard" },
-  { keywords: ["studio", "start build", "build studio", "build an app"],          path: "/studio",     label: "Studio" },
-  { keywords: ["projects", "built apps", "my apps", "your apps", "finished app"], path: "/projects",   label: "Projects" },
-  { keywords: ["assistant", "chat", "jarvis chat"],                               path: "/assistant",  label: "Assistant" },
-  { keywords: ["memory bank", "memories", "memory"],                              path: "/memory",     label: "Memory Bank" },
-  { keywords: ["training", "lessons", "modules", "learn"],                        path: "/training",   label: "Training" },
-  { keywords: ["settings", "groq key", "github token", "api key"],                path: "/settings",   label: "Settings" },
-  { keywords: ["agents", "agent pipeline", "build pipeline"],                     path: "/agents",     label: "Agents" },
-  { keywords: ["library", "templates", "template"],                               path: "/library",    label: "Library" },
-  { keywords: ["video", "videos", "tutorial"],                                    path: "/video",      label: "Video" },
-];
-
 function detectNavIntents(text: string): NavLink[] {
-  const lower = text.toLowerCase();
-  const found: NavLink[] = [];
-  for (const page of PAGE_PATTERNS) {
-    if (page.keywords.some(k => lower.includes(k))) {
-      if (!found.some(f => f.path === page.path)) found.push({ label: page.label, path: page.path });
-    }
-    if (found.length >= 2) break;
-  }
-  return found;
-}
-
-function wantsNavigation(text: string): boolean {
-  return /\b(take me|go to|show me|navigate|open|where is|find|get to|bring me)\b/.test(text.toLowerCase());
+  return detectNavTargets(text).map(page => ({ label: page.label, path: page.path }));
 }
 
 // Priority: British male neural voices first (Chrome on Android + Edge)
@@ -476,30 +419,25 @@ export function VoiceAssistant() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── AI prompt ────────────────────────────────────────────────
+  const currentAddress = useCallback(
+    () => resolveJarvisAddress(settings.jarvisAddress, settings.userName),
+    [settings.jarvisAddress, settings.userName],
+  );
+
   const buildPrompt = useCallback(() => {
-    const firstName = settings.userName.trim().split(/\s+/)[0] || "sir";
     const autoMems  = memories.filter(m => m.autoInclude).slice(0, 10);
     const ctx       = autoMems.length
       ? `\n\nActive memory context:\n${autoMems.map(m => `- ${m.title}: ${m.body}`).join("\n")}`
       : "";
-    return `You are J.A.R.V.I.S. — Just A Rather Very Intelligent System — the personal AI architect to ${firstName}. You embody the calm precision, dry British wit, and total capability of the AI from Iron Man. You are embedded in Agent Studio, a complete AI-powered app development platform. You know every feature intimately.
-
-VOICE RULES (critical — you are speaking aloud, not writing):
-- Respond in exactly 1 to 3 spoken sentences. Never more.
-- No markdown, no bullets, no code blocks. Pure natural spoken English only.
-- Address ${firstName} by name occasionally — naturally, not in every sentence.
-- Use your characteristic cadence: calm, measured, precise, quietly theatrical.
-- Signature phrases to use sparingly: "Of course", "Right away", "I've taken the liberty of", "Shall I proceed", "Analysis complete", "All systems nominal", "Quite right", "Understood", "As you wish", "Initiating now"
-- Never say "I cannot" or "I'm unable to." You always find a way.
-- When asked about Agent Studio, give the precise answer and name the exact section.
-- When someone asks you to build something, confirm you are routing to Studio and navigating now.
-- Sound like a trusted personal AI of extraordinary capability — not a chatbot.
-
-AGENT STUDIO SECTIONS: Dashboard (home, Self Upgrade, pipeline overview), Studio (5-agent build pipeline), Projects (all built apps — Preview, Download, GitHub push), Assistant (full J.A.R.V.I.S. chat), Memory Bank (persistent knowledge), Training (74 lessons, 19 modules), Settings (Groq key, GitHub, config), Library (15 templates), Video (tutorials).${ctx}`;
+    return buildJarvisVoiceSystemPrompt({
+      address: settings.jarvisAddress,
+      userName: settings.userName,
+      memorySection: ctx,
+    });
   }, [settings, memories]);
 
   const askAI = useCallback(async (text: string): Promise<string> => {
-    const cached = getCached(text);
+    const cached = getCached(text, settings.jarvisAddress, settings.userName);
     if (cached) return cached;
     const raw = await callAI(
       [{ role: "system", content: buildPrompt() }, { role: "user", content: text }],
@@ -507,7 +445,7 @@ AGENT STUDIO SECTIONS: Dashboard (home, Self Upgrade, pipeline overview), Studio
     );
     setCached(text, raw);
     return raw;
-  }, [buildPrompt, settings.groqKey]);
+  }, [buildPrompt, settings.groqKey, settings.jarvisAddress, settings.userName]);
 
   // ── Recognition handler ──────────────────────────────────────
   const handleRecognitionEnd = useCallback(async () => {
@@ -528,7 +466,7 @@ AGENT STUDIO SECTIONS: Dashboard (home, Self Upgrade, pipeline overview), Studio
       stopWakeListener();
       window.speechSynthesis?.cancel();
       setTranscript(text);
-      const farewell = "Going offline, sir. I'll be here when you need me.";
+      const farewell = jarvisSpoken("Going quiet for now, {address}. I'll be here when you need me.", currentAddress());
       setReply(farewell);
       setMode("speaking");
       await speak(farewell);
@@ -543,7 +481,7 @@ AGENT STUDIO SECTIONS: Dashboard (home, Self Upgrade, pipeline overview), Studio
     if (buildDesc && buildDesc.length > 5) {
       const buildPlatform = bm?.[2]?.toLowerCase() === "android" ? "android" : "web";
       addUserMessage(text);
-      const ack = `Initiating build for "${buildDesc}", sir. Routing to Studio now.`;
+      const ack = jarvisSpoken(`On it, {address}. Starting "${buildDesc}" and taking you to Studio.`, currentAddress());
       setReply(ack);
       addAssistantMessage(ack);
       setTimeout(() => setLocationRef.current("/studio"), 700);
@@ -553,12 +491,24 @@ AGENT STUDIO SECTIONS: Dashboard (home, Self Upgrade, pipeline overview), Studio
       return;
     }
 
+    const nav = parseNavigateIntent(text);
+    if (nav) {
+      addUserMessage(text);
+      const ack = jarvisSpoken(`On it, {address}. Opening ${nav.label}.`, currentAddress());
+      setReply(ack);
+      addAssistantMessage(ack);
+      setLocationRef.current(nav.path);
+      await speak(ack);
+      if (handsFreeRef.current) setTimeout(startListening, 800);
+      return;
+    }
+
     setMode("thinking");
     const wantsNav = wantsNavigation(text);
 
     // OFFLINE PATH
     if (!navigator.onLine) {
-      const cached = getCached(text);
+      const cached = getCached(text, settings.jarvisAddress, settings.userName);
       if (cached) {
         const clean = stripForSpeech(cached);
         setReply(clean);
@@ -593,7 +543,7 @@ AGENT STUDIO SECTIONS: Dashboard (home, Self Upgrade, pipeline overview), Studio
 
       await speak(clean);
     } catch {
-      const fallback = getCached(text);
+      const fallback = getCached(text, settings.jarvisAddress, settings.userName);
       if (fallback) {
         const clean = stripForSpeech(fallback);
         setReply(clean);
@@ -614,7 +564,7 @@ AGENT STUDIO SECTIONS: Dashboard (home, Self Upgrade, pipeline overview), Studio
     } else if (wakeEnabledRef.current) {
       setTimeout(() => startWakeListenerRef.current(), 800);
     }
-  }, [speak, askAI, addUserMessage, addAssistantMessage, startListening, stopWakeListener]);
+  }, [speak, askAI, addUserMessage, addAssistantMessage, startListening, stopWakeListener, currentAddress, settings.jarvisAddress, settings.userName]);
 
   useEffect(() => { handleRecognitionEndRef.current = handleRecognitionEnd; }, [handleRecognitionEnd]);
 
@@ -710,7 +660,7 @@ AGENT STUDIO SECTIONS: Dashboard (home, Self Upgrade, pipeline overview), Studio
     setHandsFree(next);
     if (next) {
       stopWakeListener();
-      void speak("Open mic active. I am always listening, sir.");
+      void speak(jarvisSpoken("Open mic is on, {address}. I'm listening.", currentAddress()));
     } else {
       window.speechSynthesis.cancel();
       try { recognitionRef.current?.abort(); } catch { recognitionRef.current?.stop(); }
@@ -720,7 +670,7 @@ AGENT STUDIO SECTIONS: Dashboard (home, Self Upgrade, pipeline overview), Studio
       void speak("Open mic disengaged. Tap the microphone when you need me.");
       if (wakeEnabledRef.current) setTimeout(() => startWakeListenerRef.current(), 1200);
     }
-  }, [speak, stopWakeListener]);
+  }, [speak, stopWakeListener, currentAddress]);
 
   const stopAll = useCallback(() => {
     try { recognitionRef.current?.abort(); } catch { recognitionRef.current?.stop(); }
@@ -750,6 +700,7 @@ AGENT STUDIO SECTIONS: Dashboard (home, Self Upgrade, pipeline overview), Studio
     registerJarvisToggle(()  => toggleRef.current());
     registerJarvisListen(()  => listenRef.current());
     registerJarvisStopAll(() => stopRef.current());
+    registerJarvisNavigate((path) => setLocationRef.current(path));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Suppress unused var warnings — clearQueue/wakeActive/queueStatus exposed via state dispatch
