@@ -74,6 +74,11 @@ export interface AppSettings {
   wakeWordEnabled: boolean;
   /** How Jarvis addresses the user. Default: John. */
   jarvisAddress: string;
+  /** Optional self-hosted SearXNG origin, e.g. https://search.example */
+  searxngUrl: string;
+  /** Optional. Leave blank for the keyless path. */
+  jinaKey: string;
+  rss2jsonKey: string;
 }
 
 export interface AssistantAction {

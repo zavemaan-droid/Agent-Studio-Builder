@@ -18,6 +18,7 @@ import {
   jarvisSpoken,
   resolveJarvisAddress,
 } from "@/lib/jarvisPersona";
+import { runJarvisWebTurn } from "@/lib/jarvisWebTurn";
 
 type VoiceMode = "idle" | "listening" | "thinking" | "speaking";
 
@@ -491,6 +492,16 @@ export function VoiceAssistant() {
       return;
     }
 
+    const webTurn = await runJarvisWebTurn(text, settings);
+    if (webTurn.handled) {
+      addUserMessage(text);
+      setReply(webTurn.reply);
+      addAssistantMessage(webTurn.reply);
+      await speak(webTurn.reply);
+      if (handsFreeRef.current) setTimeout(startListening, 800);
+      return;
+    }
+
     const nav = parseNavigateIntent(text);
     if (nav) {
       addUserMessage(text);
@@ -564,7 +575,7 @@ export function VoiceAssistant() {
     } else if (wakeEnabledRef.current) {
       setTimeout(() => startWakeListenerRef.current(), 800);
     }
-  }, [speak, askAI, addUserMessage, addAssistantMessage, startListening, stopWakeListener, currentAddress, settings.jarvisAddress, settings.userName]);
+  }, [speak, askAI, addUserMessage, addAssistantMessage, startListening, stopWakeListener, currentAddress, settings]);
 
   useEffect(() => { handleRecognitionEndRef.current = handleRecognitionEnd; }, [handleRecognitionEnd]);
 

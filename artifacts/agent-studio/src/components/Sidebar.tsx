@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { Zap, MessageSquare, LayoutDashboard, FolderOpen, Brain, Settings, Wrench, ImageIcon, Bot, BookOpen, GraduationCap, Code2, PackageOpen, Clapperboard, SlidersHorizontal, ShieldCheck } from "lucide-react";
+import { Zap, MessageSquare, LayoutDashboard, FolderOpen, Brain, Settings, Wrench, ImageIcon, Bot, BookOpen, GraduationCap, Code2, PackageOpen, Clapperboard, SlidersHorizontal, ShieldCheck, Globe, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -17,6 +17,8 @@ const NAV = [
   { href: "/library", label: "Library", icon: BookOpen },
   { href: "/video", label: "Video", icon: Clapperboard },
   { href: "/training", label: "Training", icon: GraduationCap },
+  { href: "/browser", label: "Browser", icon: Globe },
+  { href: "/files", label: "Files", icon: Download },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 

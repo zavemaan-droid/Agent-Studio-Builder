@@ -5,6 +5,7 @@ import { jarvisSpeak, jarvisNavigate, registerJarvisBuildVoice } from "@/lib/jar
 import { newId } from "@/lib/id";
 import { canSelfUpdate } from "@/lib/buildFlavor";
 import { isAgentRole, isKnownJarvisPath, parseNavigateIntent } from "@/lib/jarvisIntents";
+import { runJarvisWebTurn } from "@/lib/jarvisWebTurn";
 import {
   buildJarvisChatSystemPrompt,
   DEFAULT_JARVIS_ADDRESS,
@@ -41,6 +42,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   voicePitch: 0.68,   // deeper, more commanding tone
   wakeWordEnabled: false, // "Hey Jarvis" always-on wake word
   jarvisAddress: DEFAULT_JARVIS_ADDRESS,
+  searxngUrl: "",
+  jinaKey: "",
+  rss2jsonKey: "",
 };
 
 const SEED_MEMORIES: MemoryEntry[] = [
@@ -1330,6 +1334,18 @@ Output the COMPLETE improved files — include all three files in full:
     addUserMessage(userText);
 
     const address = resolveJarvisAddress(settingsRef.current.jarvisAddress, settingsRef.current.userName);
+
+    const webTurn = await runJarvisWebTurn(userText, settingsRef.current);
+    if (webTurn.handled) {
+      persistChat([...chatRef.current, {
+        id: newId("msg-"),
+        role: "assistant",
+        content: webTurn.reply,
+        actions: webTurn.path ? [{ type: "navigate" as const, label: "Opened", data: { path: webTurn.path }, appliedAt: Date.now() }] : undefined,
+        ts: Date.now(),
+      }]);
+      return;
+    }
 
     const nav = parseNavigateIntent(userText);
     if (nav) {

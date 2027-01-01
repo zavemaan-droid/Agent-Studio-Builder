@@ -20,6 +20,8 @@ import VideoPage from "@/pages/Video";
 import LegalGatePage from "@/pages/LegalGate";
 import ConstraintsPage from "@/pages/Constraints";
 import AssetGeneratorPage from "@/pages/AssetGenerator";
+import BrowserPage from "@/pages/Browser";
+import FilesPage from "@/pages/Files";
 
 function AppLayout() {
   return (
@@ -47,6 +49,8 @@ function AppLayout() {
           <Route path="/legal"      component={LegalGatePage} />
           <Route path="/constraints" component={ConstraintsPage} />
           <Route path="/assets"     component={AssetGeneratorPage} />
+          <Route path="/browser"    component={BrowserPage} />
+          <Route path="/files"      component={FilesPage} />
           <Route>
             <div className="flex items-center justify-center h-full">
               <p className="text-muted-foreground text-sm">Page not found</p>

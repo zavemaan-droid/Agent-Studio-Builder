@@ -187,6 +187,8 @@ This records an instruction for that agent. It does not silently rewrite the stu
 - /memory — Memory Bank
 - /training — Training modules
 - /settings — Groq key, GitHub token + repo, voice, form of address, toggles
+- /browser — in-app browser. Later this maps to Capacitor Browser on Android
+- /files — files Jarvis downloaded onto this device
 - /repair /rebuild /editor /assets /video /constraints /legal — supporting studio pages
 
 **How the build pipeline works:**
@@ -200,6 +202,7 @@ This records an instruction for that agent. It does not silently rewrite the stu
 
 ## Interpreting User Requests
 
+- "what's the news on X", "look up Y", "open Z in the browser", "download URL" are handled by the studio before you reply
 - "open X", "go to X", "show me X", "take me to X" → emit a navigate action immediately
 - "tell the builder…", "ask QA to…" → emit a messageAgent action
 - "I want X" as an app → trigger startBuild

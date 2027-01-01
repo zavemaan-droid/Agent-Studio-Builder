@@ -129,6 +129,12 @@ export default function SettingsPage() {
               <label className="text-xs text-muted-foreground">Repository</label>
               <input value={settings.githubRepo} onChange={e => set({ githubRepo: e.target.value })} placeholder="username/my-apps" className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-primary/50" />
             </div>
+
+            <div className="space-y-2 pt-2 border-t border-border">
+              <p className="text-xs text-muted-foreground">Web lookups work without keys: Wikipedia, DuckDuckGo, and Google News via rss2json. Optional extras below.</p>
+              <label className="text-xs text-muted-foreground">Self-hosted SearXNG URL <span className="font-normal">(optional)</span></label>
+              <input value={settings.searxngUrl ?? ""} onChange={e => set({ searxngUrl: e.target.value })} placeholder="https://search.your-domain" className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-primary/50" />
+            </div>
           </div>
         </section>
 

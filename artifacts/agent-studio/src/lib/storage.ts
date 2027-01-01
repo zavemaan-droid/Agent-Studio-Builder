@@ -23,4 +23,5 @@ export const KEYS = {
   agentPrompts: "agent-prompts",
   upgradeHistory: "upgrade-history",
   agentMessages: "agent-messages",
+  savedFiles: "saved-files",
 };

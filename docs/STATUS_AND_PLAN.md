@@ -296,6 +296,7 @@ Do not open closed/open testing or production until John says so.
 3. Chat + voice both use that persona
 4. Small navigate / message-agent foundation
 5. Master vs distributable self-update gate
+6. Keyless web lookup, news, in-app browser, and file save
 
 ### Next — make Jarvis usable for John's private test
 
@@ -319,7 +320,79 @@ Do not open closed/open testing or production until John says so.
 
 ---
 
-## 8. How to try the new Jarvis
+## 8. Web lookup, browser, and files
+
+Jarvis can now look things up, open pages, and save files. Calls still run **in the browser**, so CORS decides what works.
+
+### What I chose
+
+| Job | Default provider | Key? | CORS |
+| --- | --- | --- | --- |
+| Lookup | Wikipedia API (`origin=*`) + DuckDuckGo Instant Answer | No | Yes |
+| News | Google News RSS through rss2json | No for basic use | Yes |
+| Page read | Wikipedia REST for wiki URLs; Jina Reader `r.jina.ai` as a free best-effort reader | No by default | Jina sends CORS; this sandbox IP was blocked for anonymous Jina |
+| Broader search | Optional self-hosted SearXNG URL in Settings | No paid account | Depends on that server allowing the app origin |
+| Files | Direct `fetch` of the URL, save to IndexedDB + browser download | No | Only if the file host sends CORS. Wikimedia does; many sites do not |
+
+No public CORS proxy. A later small proxy on `api-server` can fetch pages/files that block the browser, and can hide any optional keys.
+
+If a file host blocks the app, Jarvis says so and opens the URL in the in-app browser.
+
+### In-app browser
+
+`/browser` is a web view with an address bar, iframe, and Reader mode. Many sites refuse iframes (`X-Frame-Options`). Reader mode is the fallback. On Android later, Capacitor Browser / InAppBrowser should replace the iframe.
+
+### Try it
+
+- `what's the news on Android`
+- `look up Samsung Galaxy S20 FE`
+- `open https://en.wikipedia.org/wiki/Iron_Man in the browser`
+- `download https://upload.wikimedia.org/wikipedia/commons/thumb/8/80/Wikipedia-logo-v2.svg/120px-Wikipedia-logo-v2.svg.png`
+
+Saved files appear on `/files`.
+
+---
+
+## 9. Path to independent operation
+
+John wants Jarvis as a personal assistant **without paid third-party accounts**. Current reality:
+
+| Capability | Independent today? | Still depends on |
+| --- | --- | --- |
+| Lookup / wiki facts | Mostly | Wikipedia, DuckDuckGo (free, keyless, outside services) |
+| News | Mostly | Google News RSS + rss2json (free, keyless, outside services) |
+| Page read | Partial | Jina Reader when reachable; otherwise browser only |
+| File save | Partial | The file's own host; CORS |
+| Speech | Yes on Chrome | Web Speech API / device voices. Android WebView will need native STT/TTS |
+| Chat / build agents | No | Pollinations by default, optional Groq |
+| Search breadth | Optional | Self-hosted SearXNG if John runs one |
+
+### Local LLM on the S20 FE — honest tradeoff
+
+The phone is a Galaxy S20 FE 5G, typically 6–8 GB RAM.
+
+| Path | Size / RAM | Quality vs current cloud | Fit |
+| --- | --- | --- | --- |
+| Stay on Pollinations / Groq | None on device | Best quality available now | Needs network and an outside model |
+| Gemma 3 1B via LiteRT / MediaPipe or llama.cpp Q4 | ~0.5–0.7 GB file, ~1.5 GB working RAM | Fine for short Jarvis replies; weaker at long builds and tool use | Realistic on S20 FE |
+| Gemma / Llama 3B–4B Q4 | ~2–3 GB file, ~4 GB working RAM | Closer to useful coding help | Tight on 6 GB; better on 8 GB |
+| 7B+ | 4 GB+ | Better writing | Not a good daily fit on this phone |
+
+MediaPipe LLM Inference is in maintenance; Google points new work at LiteRT-LM. llama.cpp / GGUF is the more portable self-hosted path.
+
+Recommended sequence:
+
+1. Keep keyless web/news/files as now.
+2. Add a local OpenAI-compatible endpoint option (Ollama / llama.cpp server on a home PC, or later on-device).
+3. On Android, ship a small on-device model for offline chat, and keep cloud models optional.
+4. Self-host SearXNG if lookup needs to leave Wikipedia/DDG.
+5. Replace Pollinations as the default only after the local/self-hosted model is good enough for builds.
+
+Until then, **chat and the five-agent builder still rely on Pollinations or Groq**. Lookups do not need a paid key.
+
+---
+
+## 10. How to try the new Jarvis
 
 ```bash
 pnpm install
@@ -332,7 +405,10 @@ Open the Assistant page.
 - Type or say: `Who are you?`
 - Type: `Take me to Projects`
 - Type: `Tell the Builder to keep the next app offline-first`
-- Optional: Settings → Groq key for more consistent persona.
+- Type: `look up Iron Man` or `what's the news on Android`
+- Type: `open https://en.wikipedia.org/wiki/Iron_Man in the browser`
+- Type: `download https://upload.wikimedia.org/wikipedia/commons/thumb/8/80/Wikipedia-logo-v2.svg/120px-Wikipedia-logo-v2.svg.png`
+- Optional: Settings → Groq key for more consistent persona. Lookups themselves need no key.
 
 Dev server defaults to the **master** flavor, so Self Upgrade stays visible while John tests locally.
 
