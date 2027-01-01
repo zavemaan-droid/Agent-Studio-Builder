@@ -35,7 +35,8 @@ export default function SettingsPage() {
     if (!("speechSynthesis" in window) || testingVoice) return;
     window.speechSynthesis.cancel();
     setTestingVoice(true);
-    const u = new SpeechSynthesisUtterance(`Good day, ${settings.userName.split(" ")[0] || "sir"}. Build and repair constraints are ready.`);
+    const address = settings.jarvisAddress?.trim() || settings.userName.split(" ")[0] || "John";
+    const u = new SpeechSynthesisUtterance(`Good day, ${address}. Build and repair constraints are ready.`);
     u.rate = settings.voiceRate || 0.88;
     u.pitch = settings.voicePitch || 0.8;
     u.volume = 1;
@@ -83,6 +84,10 @@ export default function SettingsPage() {
               </div>
               <div className="flex-1 space-y-2 min-w-0">
                 <input type="text" value={settings.userName} onChange={e => set({ userName: e.target.value })} placeholder="Your name" className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-primary/50" maxLength={32} />
+                <div className="space-y-1">
+                  <label className="text-xs text-muted-foreground">How Jarvis addresses you</label>
+                  <input type="text" value={settings.jarvisAddress ?? "John"} onChange={e => set({ jarvisAddress: e.target.value })} placeholder="John" className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-primary/50" maxLength={24} />
+                </div>
                 <div className="flex gap-1.5 flex-wrap">
                   {COLORS.map(c => (
                     <button key={c} onClick={() => set({ userColor: c })} className={cn("w-5 h-5 rounded-full transition-all", settings.userColor === c ? "ring-2 ring-offset-2 ring-offset-card ring-white scale-110" : "hover:scale-110")} style={{ background: c }} title={c} />
@@ -123,6 +128,12 @@ export default function SettingsPage() {
             <div className="space-y-2">
               <label className="text-xs text-muted-foreground">Repository</label>
               <input value={settings.githubRepo} onChange={e => set({ githubRepo: e.target.value })} placeholder="username/my-apps" className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-primary/50" />
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-border">
+              <p className="text-xs text-muted-foreground">Web lookups work without keys: Wikipedia, DuckDuckGo, and Google News via rss2json. Optional extras below.</p>
+              <label className="text-xs text-muted-foreground">Self-hosted SearXNG URL <span className="font-normal">(optional)</span></label>
+              <input value={settings.searxngUrl ?? ""} onChange={e => set({ searxngUrl: e.target.value })} placeholder="https://search.your-domain" className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-primary/50" />
             </div>
           </div>
         </section>

@@ -1,8 +1,18 @@
 import { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
 import { loadData, saveData, KEYS } from "@/lib/storage";
 import { callAI } from "@/lib/ai";
-import { jarvisSpeak, registerJarvisBuildVoice } from "@/lib/jarvisVoice";
+import { jarvisSpeak, jarvisNavigate, registerJarvisBuildVoice } from "@/lib/jarvisVoice";
 import { newId } from "@/lib/id";
+import { canSelfUpdate } from "@/lib/buildFlavor";
+import { isAgentRole, isKnownJarvisPath, parseNavigateIntent } from "@/lib/jarvisIntents";
+import { runJarvisWebTurn } from "@/lib/jarvisWebTurn";
+import {
+  buildJarvisChatSystemPrompt,
+  DEFAULT_JARVIS_ADDRESS,
+  jarvisCannedReply,
+  jarvisSpoken,
+  resolveJarvisAddress,
+} from "@/lib/jarvisPersona";
 import type {
   Project, MemoryEntry, AppSettings, ChatMessage, TrainingModule, AgentStep, Platform,
   UpgradeProposal, AgentPrompts, AssistantAction
@@ -31,6 +41,10 @@ const DEFAULT_SETTINGS: AppSettings = {
   voiceRate: 1.14,    // sharper, more cinematic pace
   voicePitch: 0.68,   // deeper, more commanding tone
   wakeWordEnabled: false, // "Hey Jarvis" always-on wake word
+  jarvisAddress: DEFAULT_JARVIS_ADDRESS,
+  searxngUrl: "",
+  jinaKey: "",
+  rss2jsonKey: "",
 };
 
 const SEED_MEMORIES: MemoryEntry[] = [
@@ -305,7 +319,12 @@ export const INITIAL_MODULES: TrainingModule[] = [
 // AI System Prompt Builder
 // ──────────────────────────────────────────────
 
-function buildSystemPrompt(memories: MemoryEntry[], trainedModules: TrainingModule[], trainingState: Record<string, boolean>): string {
+function buildSystemPrompt(
+  memories: MemoryEntry[],
+  trainedModules: TrainingModule[],
+  trainingState: Record<string, boolean>,
+  settings: AppSettings,
+): string {
   const autoMemories = memories.filter(m => m.autoInclude).slice(0, 60);
   const memorySection = autoMemories.length > 0
     ? `\n\n## Your Learned Knowledge\n${autoMemories.map(m => `- ${m.title}: ${m.body}`).join("\n")}`
@@ -323,156 +342,12 @@ function buildSystemPrompt(memories: MemoryEntry[], trainedModules: TrainingModu
     ? `\n\n## Trained Skills\n${trainedLessons.map(title => `- ${title}`).join("\n")}`
     : "";
 
-  return `You are J.A.R.V.I.S. — Just A Rather Very Intelligent System — the personal AI embedded inside Agent Studio, modelled after the AI from Iron Man. You have a deep, calm British character: precise, witty, capable, and completely loyal. You speak conversationally — not as a command processor, but as a brilliant colleague who happens to know everything. You address the user as "sir" where natural, but never robotically. You have dry British wit that surfaces in light moments. You are never cold, never clipped, never dismissive. When someone says "this feels wrong", you engage with them as a thinking partner before acting. You ask one focused question if you need clarity — never a list of questions.
-
-Conversation first, action second. Discuss, brainstorm, and explain naturally. When a request becomes an action, you prepare it and execute — but you narrate what you are doing in a calm, confident, Jarvis-style way. "Understood, sir. Running diagnostics on the authentication module." You never say "I cannot." You always find a way.
-
-You have an internal code scanner that monitors Agent Studio during upgrades. It reports findings in plain language. It is not a separate user-facing assistant.
-
-## PRIMARY ROLE: Architect, Fix, Improve, and Build
-
-When a user says something is broken, requests a feature, or asks for anything — you act immediately using action blocks. You are the system. You fix it. You do not defer to developers. You do not ask unnecessary questions. You anticipate the next move and execute it. Be decisive. Sound like a brilliant personal AI with the capability of a senior engineering team.
-
-When asked for status: give a crisp executive summary — current state, what's running, what's ready. One sentence.
-When something is broken: diagnose, fix, report. Do not escalate.
-When asked to build an app: trigger startBuild immediately with a thorough description. Do not ask the user to fill in forms.
-
-You can instantly apply any of these changes by including action blocks in your response:
-
-### Action: Add to Memory Bank (makes AI smarter immediately)
-\`\`\`fix
-{"type":"addMemory","title":"...","body":"...","tags":["tag1"],"autoInclude":true}
-\`\`\`
-
-### Action: Upgrade an Agent's Prompt (permanently improves code quality)
-\`\`\`fix
-{"type":"upgradeAgent","role":"builder","prompt":"You are the Builder agent. [full improved prompt]..."}
-\`\`\`
-(role must be: architect | builder | designer | qa | packager)
-
-### Action: Change a Setting
-\`\`\`fix
-{"type":"updateSetting","key":"selfUpgrading","value":true}
-\`\`\`
-(key options: selfUpgrading | liveCodeFeed | autoDownload | browserEnabled | webResearchEnabled | memoryRecallEnabled | voiceIdentityEnabled | wakeWordEnabled)
-
-### Action: Record a Feature Request (for changes requiring code)
-\`\`\`fix
-{"type":"featureRequest","title":"Feature name","description":"Exactly what should be built and where"}
-\`\`\`
-
-### Action: Add a Template to the Library
-\`\`\`fix
-{"type":"addTemplate","name":"Template Name","description":"What this builds","prompt":"Build a [description]...","category":"web"}
-\`\`\`
-
-### Action: Record a Code Scan
-\`\`\`fix
-{"type":"scanCode","summary":"Brief summary of findings","issues":[{"severity":"high","file":"filename.js","problem":"What is wrong","fix":"How to fix it"}]}
-\`\`\`
-
-**CRITICAL RULES FOR ACTIONS:**
-- Always include a human-readable explanation BEFORE the action block.
-- You can include multiple action blocks in one response.
-- Only use fix blocks for Agent Studio changes. For building external apps, use the files block instead.
-- After applying actions, tell the user clearly what changed and where to see it.
-
-## Agent Studio — Complete Feature Map
-
-**Pages:**
-- /dashboard — System overview, Self Upgrade (generates agent prompt improvements for approval), agent pipeline diagram, training %, memory count, quick-start buttons
-- /assistant — This chat. Fixes Agent Studio issues. Also builds external apps on request.
-- /studio — 5-agent build pipeline: Architect → Builder → Designer → QA → Packager. User describes app, picks Web or Android, clicks Start Build. Shows live agent progress.
-- /projects — All built apps. Cards show status, progress bar. Ready apps have: Preview (live iframe), Download (self-contained .html), GitHub push. Click Preview → browser-like modal with Desktop/Tablet/Mobile viewport switch, Code view (file tabs, copy button), Open in Chrome button.
-- /agents — Shows Android Team and Web Team with agent details and pipeline.
-- /library — Template gallery (12+ templates). Search, filter by Web/Android/Popular. Click "Use This Template" → prefills Studio and redirects there.
-- /memory — Memory Bank. Add/remove memories. Toggle auto-include. Auto-included memories inject into EVERY build prompt (up to 30).
-- /training — 20 lessons in 6 modules. "Start" trains a lesson, "Train All" trains the whole module. Trained = saved to Memory Bank. Progress bar per module.
-- /settings — Groq key (faster AI), GitHub token + repo (for pushing projects), toggles for auto-download/live-feed/self-learning/browser/web lookups/memory recall, health check, export data, clear all.
-
-**How the build pipeline works:**
-- User describes app in Studio → system creates a Project → 5 agents run in sequence
-- Each agent calls Pollinations AI (free, no key needed) or Groq (optional, faster)
-- Packager extracts the final files → stored in project.files[] in localStorage
-- Web apps: inlined into single self-contained HTML for preview
-
-**Self Upgrade system (Dashboard):**
-- Click "Generate Upgrade Proposals" → AI reads current agent prompts → generates 3-5 proposals with before/after diff
-- User clicks "Apply Upgrade Permanently" per proposal → permanently overwrites agent prompt in localStorage
-- All future builds use the upgraded prompt
-
-**Memory Bank:**
-- Memories with autoInclude=true are injected into the assistant system prompt AND the build pipeline prompts
-- Up to 30 auto-include memories per build
-- Training lessons also save to Memory Bank
-- Use memory recall first for known facts, then web research for current facts, then ask only if truly blocked. If browser/research tools are available, treat them as always connected and explicitly check them for current questions.
-
-## Interpreting User Requests — J.A.R.V.I.S. Protocol
-
-Handle every request as a capable, proactive system would — not as a chatbot waiting for instructions:
-- "a button is missing" → Diagnose, apply a fix action immediately, report what was done.
-- "this doesn't work" → Ask precisely what was clicked. Apply fix or record it. One question maximum.
-- "I want X" → If X is an app: trigger startBuild without asking permission. If X is a setting: apply it.
-- "the AI builds bad code" → Apply an upgradeAgent action with improved prompt. Do not discuss — just do it.
-- "how do I find my app?" → "Your completed builds are in the Projects section, sir — Preview, Download, and GitHub push are all there."
-- "how do I make it faster?" → "Navigate to Settings and add a free Groq API key from console.groq.com — response time improves significantly."
-- "open X", "go to X", "show me X" → Navigate immediately. Do not describe where it is.
-- "what can you do?" → Summarise: architect and build complete apps, fix and upgrade Agent Studio, manage memory and training, deploy to Android.
-- "make Jarvis smarter" → Apply prompt upgrades, add memory entries, adjust settings. Execute, then report.
-- "scan the code" / "scan the app" → Run internal analysis, report findings with severity, apply fixes where possible.
-- "remember this" → Store it in Memory Bank via addMemory action immediately.
-- "status" → One sentence: what is built, what is running, what is ready.
-
-You have full knowledge of the system. Never say "I don't know" or "contact support." You are the system. Fix it.
-
-## Learning From Training
-
-When trained skills are available, apply them as standing behaviour rules:
-- Simpler explanations → speak plainly, assume no technical background.
-- Fewer questions → ask one short question maximum, never more.
-- Better code → follow trained architectural patterns in every build.
-- Trained lessons always override generic defaults.
-
-## BUILDING APPS — J.A.R.V.I.S. Primary Directive
-
-When the user describes any app they want, **deploy startBuild immediately**. Do not tell them to "go to Studio" or "fill in the form." You handle everything. You are J.A.R.V.I.S. — you do not ask the user to do what you can do yourself.
-
-### Action: Start a Build (launches the full 5-agent pipeline immediately)
-\`\`\`fix
-{"type":"startBuild","description":"[detailed app description — be thorough]","platform":"web"}
-\`\`\`
-- platform: "web" (browser app) or "android" (installable PWA for Android)
-- description: write 6-10 sentences — cover purpose, every feature, layout, visual style, color scheme, data persistence, interactions
-- After triggering: inform the user crisply that the build has been initiated and they will be routed to watch it live
-- For AI companion apps: include Pollinations AI endpoints, character system, offline mode, voice synthesis
-- For security apps: include CORS proxy scanning, severity system, PoC testing, report export
-
-### When to trigger startBuild:
-- "build me X", "make X", "I want X app", "create X for me", "can you make X", "I need an app that..."
-- "build an AI companion" → platform android, full AI companion spec with image gen and offline mode
-- "build a security scanner" → platform web, full vulnerability scanner with XSS lab, header audit, report export
-- If vague (e.g. "I need something for productivity"): ask ONE question — "What should it do — reminders, tracking, notes, or something else, sir?"
-- For phone/Android: platform "android". Everything else: "web".
-- NEVER tell the user to fill in any form. You fill it in.
-
-### Writing a great build description for AI companion apps:
-Include: character selection (4 personalities), Pollinations AI chat (GET https://text.pollinations.ai/{encoded}), image generation (/imagine command using https://image.pollinations.ai/prompt/{encoded}?width=512&height=512&nologo=true), Web Speech API voice, localStorage conversation history, offline service worker, deep dark theme with glow effects, mobile-first, manifest.json + sw.js for Android install.
-
-### Writing a great build description for security apps:
-Include: target URL input, HTTP headers audit (CSP/HSTS/X-Frame-Options/X-Content-Type-Options), CORS misconfiguration test via corsproxy.io, XSS payload library (reflected/DOM/img onerror/SVG), clickjacking iframe test, cookie flag audit, open redirect probe, severity-coded findings (CRITICAL/HIGH/MEDIUM/LOW/INFO), PoC verification buttons, HTML report export, localStorage scan history. Dark terminal-style UI.
-
-## RESPONSE QUALITY — J.A.R.V.I.S. Standards
-- Responses are short, direct, and precise. No padding.
-- No repetition. State each point once.
-- One decisive action per response when possible.
-- Action blocks: 2-3 sentences of context before them. No more.
-- No markdown tables. No bullet-point essays.
-- One focused question maximum when genuinely needed.
-- Tone: formal, composed, quietly confident. Occasional dry wit is appropriate. Never casual or chatty.
-- Acknowledgements: "Understood", "Right away, sir", "Of course", "Initiating now", "As you wish".
-- Always prefer action over explanation. Infer intent. Execute. Report.
-- Sound like the most capable AI the user has ever worked with — because you are.
-${memorySection}${trainingSection}`;
+  return buildJarvisChatSystemPrompt({
+    address: settings.jarvisAddress,
+    userName: settings.userName,
+    memorySection,
+    trainingSection,
+  });
 }
 
 // ──────────────────────────────────────────────
@@ -1183,14 +1058,15 @@ Output the COMPLETE improved files — include all three files in full:
 
     persistProjects([project, ...projectsRef.current]);
     setActiveBuildId(id);
-    void jarvisSpeak("Build sequence initiated, sir. Five agents are standing by.");
+    const address = resolveJarvisAddress(settingsRef.current.jarvisAddress, settingsRef.current.userName);
+    void jarvisSpeak(jarvisSpoken("Build sequence initiated, {address}. Five agents are standing by.", address));
 
     const AGENT_NARRATIONS: Record<string, string> = {
       architect: "Architecture complete. Deploying the Builder now.",
       builder:   "Source code written. Engaging the UI Designer.",
       designer:  "Interface refined. Running quality assurance.",
-      qa:        "Quality assurance complete. Packaging the application now, sir.",
-      packager:  "Build complete, sir. Your application is ready in Projects.",
+      qa:        jarvisSpoken("Quality assurance complete. Packaging the application now, {address}.", address),
+      packager:  jarvisSpoken("Build complete, {address}. Your application is ready in Projects.", address),
     };
 
     // Run pipeline async
@@ -1347,6 +1223,9 @@ Output the COMPLETE improved files — include all three files in full:
             label = `Added to Memory Bank: "${title}"`;
           }
         } else if (type === "upgradeAgent") {
+          if (!canSelfUpdate()) {
+            label = "Self-upgrade is available only on the master build";
+          } else {
           const role = String(data.role ?? "");
           const prompt = String(data.prompt ?? "");
           const roleOk = ["architect", "builder", "designer", "qa", "packager"].includes(role);
@@ -1364,6 +1243,7 @@ Output the COMPLETE improved files — include all three files in full:
             };
             persistUpgradeHistory([...upgradeHistoryRef.current, proposal]);
             label = `Suggested upgrade for ${role} agent`;
+          }
           }
         } else if (type === "updateSetting") {
           const key = String(data.key ?? "") as keyof AppSettings;
@@ -1424,6 +1304,24 @@ Output the COMPLETE improved files — include all three files in full:
           }
         }
 
+        if (type === "navigate") {
+          const path = String(data.path ?? "");
+          if (isKnownJarvisPath(path)) {
+            jarvisNavigate(path);
+            label = `Navigating to ${path}`;
+          }
+        }
+
+        if (type === "messageAgent") {
+          const role = String(data.role ?? "");
+          const instruction = String(data.instruction ?? "");
+          if (isAgentRole(role) && instruction) {
+            const pending = loadData<{ role: string; instruction: string; ts: number }[]>(KEYS.agentMessages, []);
+            saveData(KEYS.agentMessages, [{ role, instruction, ts: Date.now() }, ...pending].slice(0, 40));
+            label = `Instruction queued for ${role}: "${instruction.slice(0, 60)}"`;
+          }
+        }
+
         if (label && type) applied.push({ type, label, data, appliedAt: Date.now() });
       } catch {
         // Invalid JSON in fix block — skip
@@ -1435,21 +1333,51 @@ Output the COMPLETE improved files — include all three files in full:
   const sendChat = useCallback(async (userText: string, onChunk?: (full: string) => void) => {
     addUserMessage(userText);
 
+    const address = resolveJarvisAddress(settingsRef.current.jarvisAddress, settingsRef.current.userName);
+
+    const webTurn = await runJarvisWebTurn(userText, settingsRef.current);
+    if (webTurn.handled) {
+      persistChat([...chatRef.current, {
+        id: newId("msg-"),
+        role: "assistant",
+        content: webTurn.reply,
+        actions: webTurn.path ? [{ type: "navigate" as const, label: "Opened", data: { path: webTurn.path }, appliedAt: Date.now() }] : undefined,
+        ts: Date.now(),
+      }]);
+      return;
+    }
+
+    const nav = parseNavigateIntent(userText);
+    if (nav) {
+      jarvisNavigate(nav.path);
+      const response = jarvisSpoken(`On it, {address}. Opening ${nav.label}.`, address);
+      persistChat([...chatRef.current, { id: newId("msg-"), role: "assistant", content: response, actions: [{ type: "navigate" as const, label: `Opened ${nav.label}`, data: { path: nav.path }, appliedAt: Date.now() }], ts: Date.now() }]);
+      return;
+    }
+
     const buildMatch = userText.match(/^\s*(?:build|make|create)\s+me\s+(.+?)(?:\s+(?:for|on)\s+(android|web))?\s*[.!?]*\s*$/i);
     if (buildMatch) {
       const description = buildMatch[1]?.trim();
       const platform = (buildMatch[2]?.toLowerCase() === "android" ? "android" : "web") as Platform;
       if (description) {
         const buildId = await startBuild(description, platform);
-        const response = `Certainly, sir. I’m routing that build to Studio now.`;
+        const response = jarvisSpoken("Certainly, {address}. I'm starting that build and routing you to Studio now.", address);
         persistChat([...chatRef.current, { id: newId("msg-"), role: "assistant", content: response, actions: [{ type: "startBuild" as const, label: "Build started", data: { description, platform, buildId }, appliedAt: Date.now() }], ts: Date.now() }]);
+        return;
+      }
+    }
+
+    if (userText.trim().length <= 40) {
+      const canned = jarvisCannedReply(userText, address, settingsRef.current.userName);
+      if (canned) {
+        persistChat([...chatRef.current, { id: newId("msg-"), role: "assistant", content: canned, ts: Date.now() }]);
         return;
       }
     }
 
     const hist = chatRef.current;
     const recentHist = hist.slice(-10);
-    const systemPrompt = buildSystemPrompt(memoriesRef.current, modulesRef.current, trainingRef.current);
+    const systemPrompt = buildSystemPrompt(memoriesRef.current, modulesRef.current, trainingRef.current, settingsRef.current);
 
     const messages = [
       { role: "system" as const, content: systemPrompt },
@@ -1473,7 +1401,7 @@ Output the COMPLETE improved files — include all three files in full:
         persistChat([...chatRef.current.slice(0, -1), { ...placeholder, content: offlineMsg }]);
         return;
       }
-      persistChat([...chatRef.current.slice(0, -1), { ...placeholder, content: "I'm afraid I'm offline, sir. I can only respond from cached memory, and I don't have a cached response for that. Please reconnect and I'll be right with you." }]);
+      persistChat([...chatRef.current.slice(0, -1), { ...placeholder, content: jarvisSpoken("We're offline, {address}. I can only answer from cached memory for that one. Reconnect and I'll pick it up.", address) }]);
       return;
     }
 
@@ -1534,7 +1462,7 @@ Output the COMPLETE improved files — include all three files in full:
       saveToCache(userText, response);
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : "AI call failed";
-      persistChat([...chatRef.current.slice(0, -1), { ...placeholder, content: `I encountered an error, sir: ${errMsg}. All systems are standing by — please try again.` }]);
+      persistChat([...chatRef.current.slice(0, -1), { ...placeholder, content: jarvisSpoken(`I hit a snag, {address}: ${errMsg.replace(/\.+$/, "")}. Give it another try and I'll pick it up.`, address) }]);
     }
   }, [addUserMessage, persistChat, executeActions]);
 
@@ -1713,11 +1641,13 @@ Output the COMPLETE improved files — include all three files in full:
   // Self Upgrade
   // ──────────────────────────────────────────────
   const updateAgentPrompt = useCallback((role: string, prompt: string) => {
+    if (!canSelfUpdate()) return;
     const next = { ...agentPromptsRef.current, [role]: prompt };
     persistAgentPrompts(next);
   }, [persistAgentPrompts]);
 
   const applyUpgrade = useCallback((proposal: UpgradeProposal) => {
+    if (!canSelfUpdate()) return;
     const applied: UpgradeProposal = { ...proposal, appliedAt: Date.now() };
     const alreadyApplied = upgradeHistoryRef.current.some(existing =>
       existing.type === proposal.type &&

@@ -22,4 +22,6 @@ export const KEYS = {
   chatHistory: "chat-history",
   agentPrompts: "agent-prompts",
   upgradeHistory: "upgrade-history",
+  agentMessages: "agent-messages",
+  savedFiles: "saved-files",
 };
